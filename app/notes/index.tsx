@@ -1,16 +1,25 @@
+import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import React, { useEffect, useRef, useState } from "react";
 import {
-  View,
-  Text,
-  StyleSheet,
+  Alert,
+  Animated,
   FlatList,
-  TouchableOpacity,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
+  SafeAreaView,
+  StyleSheet,
+  Text,
   TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
-import { useState } from "react";
+
+const STORAGE_KEY = "NOTES_V1";
 
 const NotesScreen = () => {
-  const [notes, setNotes] = useState([
+  const [notes, setNotes] = useState<{ id: string; text: string }[]>([
     { id: "1", text: "Sample Note ONE" },
     { id: "2", text: "Sample Note TWO" },
     { id: "3", text: "Sample Note THREE" },
@@ -20,52 +29,132 @@ const NotesScreen = () => {
   const [modalVisible, setModalVisible] = useState(false);
   const [newNote, setNewNote] = useState("");
 
-  //add note
+  // load notes from storage
+  useEffect(() => {
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) setNotes(parsed);
+        }
+      } catch (e) {
+        console.warn("Failed to load notes", e);
+      }
+    })();
+  }, []);
+
+  // save notes on change
+  useEffect(() => {
+    (async () => {
+      try {
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+      } catch (e) {
+        console.warn("Failed to save notes", e);
+      }
+    })();
+  }, [notes]);
+
   const addNote = () => {
     if (newNote.trim() === "") return;
     setNotes((prevNotes) => [
       ...prevNotes,
-      { id: Date.now.toString(), text: newNote },
+      { id: Date.now().toString(), text: newNote },
     ]);
-
     setNewNote("");
     setModalVisible(false);
   };
 
+  const handleDelete = (id: string) => {
+    Alert.alert("Delete note", "Are you sure you want to delete this note?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () => setNotes((prev) => prev.filter((n) => n.id !== id)),
+      },
+    ]);
+  };
+
+  const NoteItem = ({ item }: { item: { id: string; text: string } }) => {
+    const anim = useRef(new Animated.Value(0)).current;
+    useEffect(() => {
+      Animated.timing(anim, {
+        toValue: 1,
+        duration: 380,
+        useNativeDriver: true,
+      }).start();
+    }, [anim]);
+
+    return (
+      <Animated.View
+        style={{
+          opacity: anim,
+          transform: [
+            {
+              translateY: anim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [8, 0],
+              }),
+            },
+          ],
+        }}
+      >
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onLongPress={() => handleDelete(item.id)}
+          style={styles.noteItem}
+        >
+          <Text style={styles.itemText}>{item.text}</Text>
+        </TouchableOpacity>
+      </Animated.View>
+    );
+  };
+
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container}>
+      <View style={styles.headerRow}>
+        <Text style={styles.headerTitle}>Your Notes</Text>
+        <Text style={styles.headerSubtitle}>{notes.length} items</Text>
+      </View>
+
       <FlatList
         data={notes}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <View style={styles.noteItem}>
-            <Text style={styles.itemText}>{item.text}</Text>
-          </View>
-        )}
+        renderItem={({ item }) => <NoteItem item={item} />}
+        contentContainerStyle={notes.length ? styles.list : styles.emptyList}
+        ListEmptyComponent={
+          <Text style={styles.emptyText}>No notes yet — add one!</Text>
+        }
       />
 
       <TouchableOpacity
-        style={styles.AddButton}
+        style={styles.fab}
+        activeOpacity={0.85}
         onPress={() => setModalVisible(true)}
       >
-        <Text style={styles.AddButtonText}>+ Add Notes</Text>
+        <Ionicons name="add" size={28} color="#fff" />
       </TouchableOpacity>
-      {/*Modal*/}
+
       <Modal
         visible={modalVisible}
         animationType="slide"
         transparent={true}
         onRequestClose={() => setModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.modalOverlay}
+        >
           <View style={styles.modalContent}>
-            <View style={styles.modalTittle}>Add New Note</View>
+            <Text style={styles.modalTitle}>Add New Note</Text>
             <TextInput
               style={styles.input}
-              placeholder="Enter Notes..."
-              placeholderTextColor="#aaa"
+              placeholder="Enter note..."
+              placeholderTextColor="#999"
               value={newNote}
               onChangeText={setNewNote}
+              multiline
             />
             <View style={styles.modalButtons}>
               <TouchableOpacity
@@ -79,99 +168,138 @@ const NotesScreen = () => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
-    </View>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: "#f6fbf6",
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
+  headerRow: {
+    marginBottom: 12,
+    paddingHorizontal: 6,
+  },
+  headerTitle: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: "#163a1f",
+  },
+  headerSubtitle: {
+    color: "#6b855f",
+    marginTop: 2,
+  },
+  list: {
+    paddingBottom: 140,
+  },
+  emptyList: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#fff",
+  },
+  emptyText: {
+    color: "#7b8f74",
+    fontSize: 16,
   },
   noteItem: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    backgroundColor: "#bce7a3ff",
-    padding: 10,
-    borderRadius: 5,
-    marginVertical: 5,
-    width: 300,
+    backgroundColor: "#ffffff",
+    padding: 14,
+    borderRadius: 12,
+    marginVertical: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    elevation: 4,
   },
   itemText: {
-    fontSize: 18,
-    color: "#333",
+    fontSize: 16,
+    color: "#203726",
   },
-  AddButton: {
+  fab: {
     position: "absolute",
-    bottom: 20,
-    left: 30,
-    right: 30,
-    backgroundColor: "#5e9c69ff",
-    padding: 15,
-    borderRadius: 30,
+    right: 20,
+    bottom: 28,
+    backgroundColor: "#34b27a",
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#34b27a",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.18,
+    shadowRadius: 20,
+    elevation: 8,
   },
-  AddButtonText: {
+  fabText: {
     color: "#fff",
-    fontSize: 18,
-    fontWeight: "bold",
+    fontSize: 34,
+    lineHeight: 36,
+    fontWeight: "700",
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
-    justifyContent: "center",
-    alignItems: "center",
+    justifyContent: "flex-end",
   },
   modalContent: {
     backgroundColor: "#fff",
-    padding: 20,
-    borderRadius: 10,
-    width: "80%",
+    padding: 18,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
   },
-  modalTittle: {
-    fontSize: 20,
-    fontWeight: "bold",
-    marginBottom: 10,
-    textAlign: "center",
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#163a1f",
+    marginBottom: 8,
   },
   input: {
     borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 8,
-    padding: 10,
+    borderColor: "#e6efe4",
+    borderRadius: 10,
+    padding: 12,
     fontSize: 16,
-    marginBottom: 15,
+    minHeight: 80,
+    textAlignVertical: "top",
+    marginBottom: 12,
   },
   modalButtons: {
     flexDirection: "row",
     justifyContent: "space-between",
   },
   cancelButton: {
-    backgroundColor: "#ccc",
-    padding: 10,
-    borderRadius: 5,
+    backgroundColor: "#f0f2f0",
+    padding: 12,
+    borderRadius: 10,
     flex: 1,
-    marginRight: 10,
+    marginRight: 8,
     alignItems: "center",
   },
   cancelButtonText: {
-    fontSize: 16,
-    color: "#333",
+    color: "#637861",
+    fontSize: 15,
   },
   saveButton: {
-    backgroundColor: "#007bff",
-    padding: 10,
-    borderRadius: 5,
+    backgroundColor: "#34b27a",
+    padding: 12,
+    borderRadius: 10,
     flex: 1,
     alignItems: "center",
   },
   saveButtonText: {
-    fontSize: 16,
     color: "#fff",
+    fontSize: 15,
+    fontWeight: "700",
   },
 });
 
